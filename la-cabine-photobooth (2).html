@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Booth</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --page: #DAD4C6;
+    --body: #1B1815;
+    --body-2: #141110;
+    --plate-top: #4b463e;
+    --plate-bot: #221e1a;
+    --brass: #b98d55;
+    --brass-light: #dbb783;
+    --cream: #f2ede1;
+    --line: rgba(219,183,131,0.28);
+    --line-soft: rgba(242,237,225,0.10);
+    --radius-lg: 30px;
+    --radius-md: 16px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+  html,body{margin:0;padding:0; height:100%; overscroll-behavior:none;}
+  body{
+    background: var(--body-2);
+    color:var(--cream); font-family:'Inter', sans-serif;
+    height:100dvh; display:flex; align-items:stretch; justify-content:center; overflow:hidden;
+  }
+  .app{ width:100%; height:100%; position:relative; }
+  #captureScreen, #previewScreen{ height:100%; }
+
+  /* ---- Camera body ---- */
+  .camera{
+    background: var(--body);
+    background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 5px);
+    border-radius: 0;
+    height:100%;
+    overflow:hidden;
+    position:relative;
+    display:flex; flex-direction:column;
+  }
+
+  .lugs{ position:absolute; top:calc(env(safe-area-inset-top,0px) + 8px); width:100%; display:flex; justify-content:space-between; padding:0 22px; pointer-events:none; z-index:7; }
+  .lug{ width:9px; height:9px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #6b645a, #201c19); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5); }
+
+  /* ---- Overlays (float above the full-bleed viewfinder) ---- */
+  .top-overlay{ position:absolute; top:0; left:0; right:0; z-index:6; }
+  .bottom-overlay{ position:absolute; bottom:0; left:0; right:0; z-index:6; }
+
+  /* ---- Top plate ---- */
+  .plate{
+    background: linear-gradient(180deg, rgba(20,17,15,0.75), rgba(20,17,15,0));
+    padding: calc(env(safe-area-inset-top,0px) + 16px) 16px 26px;
+    display:flex; align-items:center; justify-content:space-between;
+    position:relative;
+  }
+  .plate::after{
+    content:""; position:absolute; left:0; right:0; bottom:-1px; height:1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
+  }
+  .brand-mark{
+    width:30px; height:30px; border-radius:50%;
+    border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Cormorant Garamond', serif; font-weight:600; font-size:15px;
+    color:var(--brass-light); letter-spacing:0.02em;
+    background: radial-gradient(circle at 35% 30%, rgba(219,183,131,0.08), transparent 70%);
+  }
+  .plate-right{ display:flex; align-items:center; gap:10px; }
+  .status-dot{ width:6px; height:6px; border-radius:50%; background:#5a5650; transition:background 0.2s; }
+  .status-dot.live{ background:#7fb583; box-shadow:0 0 0 3px rgba(127,181,131,0.18); }
+  .tune-btn{
+    width:32px; height:32px; border-radius:50%;
+    background: linear-gradient(160deg, #565049, #26221e);
+    border:1px solid rgba(0,0,0,0.5);
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.08) inset, 0 2px 4px rgba(0,0,0,0.4);
+    transition: transform 0.12s;
+  }
+  .tune-btn:active{ transform:scale(0.92); }
+  .tune-btn svg{ width:15px; height:15px; }
+  .tune-btn.open{ background: linear-gradient(160deg, var(--brass-light), var(--brass)); }
+
+  /* ---- Adjust drawer (intensity/brightness/contrast only) ---- */
+  .drawer{
+    max-height:0; overflow:hidden;
+    background: rgba(20,17,15,0.92);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition: max-height 0.28s ease, padding 0.28s ease;
+    padding: 0 16px;
+  }
+  .drawer.open{ max-height:160px; padding:14px 16px 18px; box-shadow:0 12px 24px -12px rgba(0,0,0,0.5); }
+  .drawer-locked-note{
+    display:flex; align-items:center; gap:6px; font-size:10px; color:#a89b86;
+    margin-bottom:10px;
+  }
+  .drawer-locked-note svg{ width:10px; height:10px; flex-shrink:0; }
+  .filters-locked .adjust-row input{ pointer-events:none; opacity:0.4; }
+
+  .adjust-row{ display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+  .adjust-row:last-child{ margin-bottom:0; }
+  .adjust-row .al{ font-size:9.5px; color:#9c907c; width:52px; flex-shrink:0; }
+  .adjust-row input[type=range]{ flex:1; accent-color:var(--brass-light); height:2px; }
+
+  /* ---- Square capture guide (the only place the live feed shows) ---- */
+  .capture-guide{
+    position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:280px; height:280px; overflow:hidden;
+    background:#0a0807;
+    box-shadow: 0 0 0 3px var(--brass), 0 20px 50px -18px rgba(0,0,0,0.7);
+    z-index:2;
+  }
+
+  /* ---- Live filter carousel (fills the row, but never grows past the main preview) ---- */
+  .filter-live-row{ display:flex; justify-content:center; gap:10px; margin-top:16px; }
+  .filter-live-row.filters-locked{ pointer-events:none; opacity:0.55; }
+  .filter-live-chip{ flex:0 1 108px; min-width:0; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; }
+  .flc-frame{
+    width:100%; aspect-ratio:1/1; border-radius:14px; overflow:hidden; position:relative;
+    background:#0a0807; border:2px solid rgba(242,237,225,0.15);
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .filter-live-chip.active .flc-frame{ border-color:var(--brass-light); transform:scale(1.05); }
+  .flc-frame canvas{ width:100%; height:100%; display:block; }
+  .filter-live-chip span{ font-size:10px; color:#b7ab97; letter-spacing:0.02em; }
+  .filter-live-chip.active span{ color:var(--brass-light); }
+
+  /* ---- Viewfinder (plain backdrop; the video only ever shows inside the square guide) ---- */
+  .viewfinder{
+    position:absolute; inset:0; background:#0d0a08; overflow:hidden;
+    z-index:1;
+  }
+  .viewfinder video{ width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  .vf-vignette{ position:absolute; inset:0; background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.5) 100%); pointer-events:none; }
+  .rangefinder{ position:absolute; top:10px; right:10px; width:14px; height:14px; border-radius:50%; background: radial-gradient(circle at 35% 30%, #cfd6d6, #40474a 70%); box-shadow:0 0 0 1.5px rgba(0,0,0,0.5); z-index:3; }
+  .placeholder{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center; padding:24px; }
+  .placeholder p{ color:#c9bfab; font-size:12.5px; line-height:1.5; margin:0; max-width:220px; }
+  .countdown{ position:absolute; inset:0; display:none; align-items:center; justify-content:center; background:rgba(10,8,7,0.25); z-index:3; }
+  .countdown span{ font-family:'Cormorant Garamond', serif; font-weight:600; font-size:84px; color:#fdfaf3; }
+  .flash{ position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; z-index:4; }
+  .flash.go{ animation:flashfire 380ms ease-out; }
+  @keyframes flashfire{ 0%{opacity:0.95;} 100%{opacity:0;} }
+
+  .pill{ font-family:'Inter',sans-serif; font-weight:600; font-size:12.5px; border-radius:999px; padding:11px 18px; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:8px; transition: transform 0.1s, opacity 0.15s; }
+  .pill:active{ transform:scale(0.97); }
+  .pill:disabled{ opacity:0.4; cursor:not-allowed; }
+  .pill-outline{ background:transparent; color:var(--cream); border:1px solid rgba(242,237,225,0.25); }
+  .pill-brass{ background: linear-gradient(160deg, var(--brass-light), var(--brass)); color:#241a0e; }
+  .pill-block{ width:100%; }
+
+  /* ---- Bottom controls (overlaid on the viewfinder) ---- */
+  .base{
+    background: linear-gradient(0deg, rgba(11,9,8,0.85), rgba(11,9,8,0.35) 65%, transparent);
+    padding: 22px 20px calc(env(safe-area-inset-bottom,0px) + 18px);
+  }
+  .dots-row{ display:flex; justify-content:center; gap:7px; margin-bottom:16px; }
+  .prog-dot{ width:6px; height:6px; border-radius:50%; background:rgba(242,237,225,0.16); transition: background 0.2s, transform 0.2s; }
+  .prog-dot.filled{ background:var(--brass-light); transform:scale(1.2); }
+
+  .controls-row{ display:flex; align-items:center; justify-content:space-between; }
+  .icon-btn{
+    display:flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:50%;
+    background: linear-gradient(160deg, #4a453e, #221e1a);
+    border:1px solid rgba(0,0,0,0.5);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.08) inset, 0 2px 6px rgba(0,0,0,0.4);
+    color:var(--cream); cursor:pointer; transition: transform 0.12s;
+  }
+  .icon-btn:active{ transform:scale(0.92); }
+  .icon-btn svg{ width:16px; height:16px; }
+  .shutter{
+    width:62px; height:62px; border-radius:50%;
+    background: radial-gradient(circle at 35% 28%, #f4efe4, #cbbfa2 60%, #a89474 100%);
+    border:3px solid #2a241c;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.5), inset 0 -3px 6px rgba(0,0,0,0.15);
+    cursor:pointer; transition: transform 0.12s ease; position:relative;
+  }
+  .shutter::after{ content:""; position:absolute; inset:0; margin:auto; width:9px; height:9px; border-radius:50%; background:#a3392b; top:8px; left:0; right:0; box-shadow:0 0 6px rgba(163,57,43,0.6); }
+  .shutter:hover{ transform:scale(1.04); }
+  .shutter:active{ transform:scale(0.92); }
+  .shutter:disabled{ opacity:0.35; cursor:not-allowed; transform:none; }
+
+  /* ---- Preview screen (kept as a compact centered card, not full window width) ---- */
+  #previewScreen{ display:none; }
+  #previewScreen .camera{ max-width:480px; margin:0 auto; }
+  .strip-swatches{ display:flex; gap:10px; padding:14px 16px 4px; flex-wrap:wrap; }
+  .strip-swatch{ display:flex; flex-direction:column; gap:2px; padding:3px; border-radius:8px; width:38px; cursor:pointer; border:1.5px solid transparent; box-shadow:0 1px 3px rgba(0,0,0,0.4); transition:border-color 0.15s, transform 0.15s; }
+  .strip-swatch.active{ border-color:var(--brass-light); transform:scale(1.08); }
+  .strip-swatch .ss-cell{ aspect-ratio:1/1; border-radius:2px; overflow:hidden; background:#0b0908; }
+  .strip-swatch .ss-cell img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .strip-brown{ background:#5b3a24; }
+  .strip-black{ background:#141414; }
+  .strip-white{ background:#fbf8f2; }
+  .strip-cherry{ background:#7a1f2b; }
+  .strip-polka{ background-color:#f4ecda; background-image: radial-gradient(circle, rgba(23,19,15,0.4) 1.5px, transparent 1.8px); background-size:9px 9px; }
+
+  .strip-wrap{ flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding: 8px 20px; overflow-y:auto; }
+  .strip-shell{ border-radius:12px; padding:5px; display:flex; flex-direction:column; gap:5px; width:100%; max-width:300px; }
+  .thumb-slot{ position:relative; aspect-ratio:1/1; border-radius:7px; overflow:hidden; background:#0b0908; }
+  .thumb-slot canvas{ width:100%; height:100%; display:block; }
+  .live-badge{ position:absolute; top:5px; left:5px; font-size:8px; font-weight:700; letter-spacing:0.04em; background:rgba(23,19,15,0.55); color:#fbf8f2; padding:2px 5px; border-radius:999px; display:flex; align-items:center; gap:3px; }
+  .live-badge .lp{ width:4px;height:4px;border-radius:50%; background:#e0b96e; }
+
+  .preview-actions{ display:flex; gap:10px; padding: 0 16px 18px; }
+  .preview-actions .pill{ flex:1; }
+
+  /* ---- Save sheet ---- */
+  .modal-backdrop{ position:fixed; inset:0; background:rgba(17,13,10,0.62); display:none; align-items:flex-end; justify-content:center; z-index:50; }
+  .modal-backdrop.open{ display:flex; }
+  .sheet{ background:var(--cream); width:100%; max-width:390px; border-radius:24px 24px 0 0; padding:22px 18px 26px; animation: sheetup 0.22s ease-out; color:#1a1512; }
+  @keyframes sheetup{ from{ transform:translateY(24px); opacity:0.6;} to{ transform:translateY(0); opacity:1;} }
+  .sheet h3{ font-family:'Cormorant Garamond', serif; font-weight:600; font-size:22px; margin:0 0 4px; }
+  .sheet .sheet-sub{ font-size:12.5px; color:#7a7060; margin-bottom:16px; }
+  .sheet-option{ width:100%; display:flex; align-items:center; gap:12px; text-align:left; background:#fff; border:1px solid rgba(23,19,15,0.1); border-radius:16px; padding:14px 14px; margin-bottom:10px; cursor:pointer; font-family:'Inter',sans-serif; transition: border-color 0.15s; }
+  .sheet-option:hover{ border-color:var(--brass); }
+  .sheet-option .so-icon{ width:36px; height:36px; border-radius:11px; background:var(--page); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .sheet-option .so-icon svg{ width:17px; height:17px; }
+  .sheet-option .so-text b{ display:block; font-size:13px; font-weight:700; margin-bottom:2px; }
+  .sheet-option .so-text span{ font-size:11px; color:#7a7060; }
+  .select-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
+  .select-item{ position:relative; border-radius:12px; overflow:hidden; aspect-ratio:1/1; cursor:pointer; border:2px solid transparent; }
+  .select-item img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .select-item.checked{ border-color:var(--brass); }
+  .select-item .chk{ position:absolute; top:6px; right:6px; width:20px; height:20px; border-radius:50%; background:rgba(23,19,15,0.55); display:flex; align-items:center; justify-content:center; }
+  .select-item.checked .chk{ background:var(--brass); }
+  .select-item .chk svg{ width:11px; height:11px; opacity:0; }
+  .select-item.checked .chk svg{ opacity:1; }
+  .back-row{ display:flex; align-items:center; gap:8px; margin-bottom:14px; cursor:pointer; color:#7a7060; font-size:12px; }
+  .save-toast{ position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:rgba(23,19,15,0.9); color:#fbf8f2; padding:11px 20px; border-radius:999px; font-size:12.5px; z-index:60; box-shadow:0 10px 24px rgba(0,0,0,0.4); }
+  .hidden{ display:none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div id="captureScreen">
+    <div class="camera" id="cameraBody">
+      <div class="lugs"><span class="lug"></span><span class="lug"></span></div>
+
+      <div class="viewfinder" id="viewfinder">
+        <div class="capture-guide" id="captureGuide">
+          <video id="video" autoplay playsinline muted></video>
+          <div class="vf-vignette"></div>
+          <div class="rangefinder"></div>
+          <div class="placeholder" id="placeholder">
+            <div class="icon-btn" style="width:48px;height:48px;">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M4 8a2 2 0 0 1 2-2h2l1.2-2h5.6L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z" stroke="#f2ede1" stroke-width="1.6"/><circle cx="12" cy="13" r="3.4" stroke="#f2ede1" stroke-width="1.6"/></svg>
+            </div>
+            <p>Turn on the camera to look through the viewfinder</p>
+            <button class="pill pill-brass" id="startBtn">Turn on camera</button>
+          </div>
+          <div class="countdown" id="countdown"><span id="countdownNum">3</span></div>
+          <div class="flash" id="flash"></div>
+        </div>
+      </div>
+
+      <div class="top-overlay">
+        <div class="plate">
+          <div class="brand-mark">B</div>
+          <div class="plate-right">
+            <span class="status-dot" id="statusDot"></span>
+            <div class="tune-btn" id="tuneBtn" title="Film look">
+              <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#f2ede1" stroke-width="1.5"/><circle cx="12" cy="12" r="2.6" stroke="#f2ede1" stroke-width="1.5"/><path d="M12 4v2.4M12 17.6V20M4 12h2.4M17.6 12H20" stroke="#f2ede1" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer" id="drawer">
+          <div class="drawer-locked-note hidden" id="lockNote">
+            <svg viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="9" rx="2" stroke="#a89b86" stroke-width="1.6"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="#a89b86" stroke-width="1.6"/></svg>
+            Locked for this strip
+          </div>
+          <div class="adjust-row"><span class="al">Intensity</span><input type="range" id="intensitySlider" min="50" max="150" value="100"></div>
+          <div class="adjust-row"><span class="al">Brightness</span><input type="range" id="brightnessSlider" min="-20" max="20" value="0"></div>
+          <div class="adjust-row"><span class="al">Contrast</span><input type="range" id="contrastSlider" min="-20" max="20" value="0"></div>
+        </div>
+      </div>
+
+      <div class="bottom-overlay">
+      <div class="base">
+        <div class="dots-row" id="dotsRow">
+          <span class="prog-dot"></span><span class="prog-dot"></span><span class="prog-dot"></span><span class="prog-dot"></span>
+        </div>
+        <div class="controls-row">
+          <div class="icon-btn" id="uploadBtn" title="Upload a photo">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0-4 4m4-4 4 4" stroke="#f2ede1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="#f2ede1" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </div>
+          <div class="shutter" id="shutterBtn" title="Take photo"></div>
+          <div class="icon-btn" id="retakeBtn" title="Start over" style="opacity:0.4; pointer-events:none;">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 1 1 2.6 5.9M4 12V6m0 6h6" stroke="#f2ede1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+
+        <div class="filter-live-row" id="filterLiveRow">
+          <div class="filter-live-chip active" data-filter="mono"><div class="flc-frame"><canvas></canvas></div><span>Classic</span></div>
+          <div class="filter-live-chip" data-filter="noir"><div class="flc-frame"><canvas></canvas></div><span>Noir</span></div>
+          <div class="filter-live-chip" data-filter="sepia"><div class="flc-frame"><canvas></canvas></div><span>Sepia</span></div>
+          <div class="filter-live-chip" data-filter="faded"><div class="flc-frame"><canvas></canvas></div><span>Faded</span></div>
+        </div>
+
+        <input type="file" id="fileInput" accept="image/*" class="hidden">
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="previewScreen">
+    <div class="camera">
+      <div class="lugs"><span class="lug"></span><span class="lug"></span></div>
+      <div class="plate">
+        <div class="brand-mark">B</div>
+        <div class="plate-right"><span class="status-dot live"></span></div>
+      </div>
+      <div class="strip-swatches" id="stripSwatches">
+        <div class="strip-swatch strip-brown active" data-color="brown" title="Brown">
+          <div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div>
+        </div>
+        <div class="strip-swatch strip-black" data-color="black" title="Black">
+          <div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div>
+        </div>
+        <div class="strip-swatch strip-white" data-color="white" title="White">
+          <div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div>
+        </div>
+        <div class="strip-swatch strip-cherry" data-color="cherry" title="Cherry red">
+          <div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div>
+        </div>
+        <div class="strip-swatch strip-polka" data-color="polka" title="Polka dots">
+          <div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div><div class="ss-cell"><img></div>
+        </div>
+      </div>
+      <div class="strip-wrap">
+        <div class="strip-shell strip-brown" id="stripShell">
+          <div class="thumb-slot" data-slot="0"><canvas></canvas><div class="live-badge"><span class="lp"></span>LIVE</div></div>
+          <div class="thumb-slot" data-slot="1"><canvas></canvas><div class="live-badge"><span class="lp"></span>LIVE</div></div>
+          <div class="thumb-slot" data-slot="2"><canvas></canvas><div class="live-badge"><span class="lp"></span>LIVE</div></div>
+          <div class="thumb-slot" data-slot="3"><canvas></canvas><div class="live-badge"><span class="lp"></span>LIVE</div></div>
+        </div>
+      </div>
+      <div class="preview-actions">
+        <button class="pill pill-outline" id="retakeBtn2">Retake</button>
+        <button class="pill pill-brass" id="openSaveBtn">Save strip</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="sheet" id="sheetMain">
+    <h3>Save your strip</h3>
+    <div class="sheet-sub">Choose what you'd like to save.</div>
+    <button class="sheet-option" id="optStrip">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#17130F" stroke-width="1.6"/><path d="M9 8h6M9 12h6M9 16h3" stroke="#17130F" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+      <div class="so-text"><b>Save the strip</b><span>As a still, a sliding loop, or with each photo moving</span></div>
+    </button>
+    <button class="sheet-option" id="optPhotos">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/><rect x="14" y="4" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/></svg></div>
+      <div class="so-text"><b>Save the photos</b><span>Each photo on its own, as a moving photo</span></div>
+    </button>
+    <button class="pill pill-outline pill-block" id="closeSheetBtn" style="margin-top:4px; border-color:rgba(23,19,15,0.15); color:#1a1512;">Cancel</button>
+  </div>
+
+  <div class="sheet hidden" id="sheetStripStyle">
+    <div class="back-row" id="backStripToMain">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M15 5 8 12l7 7" stroke="#7a7060" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Back
+    </div>
+    <h3>Strip style</h3>
+    <div class="sheet-sub">In the design you picked.</div>
+    <button class="sheet-option" id="optStripStill">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="2" stroke="#17130F" stroke-width="1.6"/></svg></div>
+      <div class="so-text"><b>Still image</b><span>A classic printed keepsake</span></div>
+    </button>
+    <button class="sheet-option" id="optStripSliding">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 4v16m0 0-4-4m4 4 4-4" stroke="#17130F" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="so-text"><b>Sliding loop</b><span>The strip scrolls by continuously</span></div>
+    </button>
+    <button class="sheet-option" id="optStripLive">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#17130F" stroke-width="1.6"/><circle cx="12" cy="12" r="2.6" stroke="#17130F" stroke-width="1.6"/></svg></div>
+      <div class="so-text"><b>Live motion</b><span>Every photo in the strip moves</span></div>
+    </button>
+  </div>
+
+  <div class="sheet hidden" id="sheetPhotos">
+    <div class="back-row" id="backPhotosToMain">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M15 5 8 12l7 7" stroke="#7a7060" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Back
+    </div>
+    <h3>Save the photos</h3>
+    <div class="sheet-sub">Each saved as a moving photo.</div>
+    <button class="sheet-option" id="optPhotosAll">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/><rect x="14" y="4" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.5" stroke="#17130F" stroke-width="1.6"/></svg></div>
+      <div class="so-text"><b>Save all, individually</b><span>All four, one file each</span></div>
+    </button>
+    <button class="sheet-option" id="optPhotosPick">
+      <div class="so-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M9 12.5 11 15l4-5.5" stroke="#17130F" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="3" width="18" height="18" rx="5" stroke="#17130F" stroke-width="1.6"/></svg></div>
+      <div class="so-text"><b>Choose photos to save</b><span>Pick one or a few</span></div>
+    </button>
+  </div>
+
+  <div class="sheet hidden" id="sheetPick">
+    <div class="back-row" id="backToMain">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M15 5 8 12l7 7" stroke="#7a7060" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Back
+    </div>
+    <h3>Pick your photos</h3>
+    <div class="sheet-sub">Tap to select — each will save as a moving photo.</div>
+    <div class="select-grid" id="selectGrid"></div>
+    <button class="pill pill-brass pill-block" id="saveSelectedBtn" disabled>Save selected (0)</button>
+  </div>
+</div>
+
+<div class="save-toast hidden" id="progressText"></div>
+
+<script>
+(function(){
+  const video = document.getElementById('video');
+  const placeholder = document.getElementById('placeholder');
+  const startBtn = document.getElementById('startBtn');
+  const shutterBtn = document.getElementById('shutterBtn');
+  const uploadBtn = document.getElementById('uploadBtn');
+  const fileInput = document.getElementById('fileInput');
+  const retakeBtn = document.getElementById('retakeBtn');
+  const retakeBtn2 = document.getElementById('retakeBtn2');
+  const dots = document.querySelectorAll('.prog-dot');
+  const countdownEl = document.getElementById('countdown');
+  const countdownNum = document.getElementById('countdownNum');
+  const flashEl = document.getElementById('flash');
+  const statusDot = document.getElementById('statusDot');
+  const captureScreen = document.getElementById('captureScreen');
+  const previewScreen = document.getElementById('previewScreen');
+  const stripShell = document.getElementById('stripShell');
+  const openSaveBtn = document.getElementById('openSaveBtn');
+  const modalBackdrop = document.getElementById('modalBackdrop');
+  const sheetMain = document.getElementById('sheetMain');
+  const sheetStripStyle = document.getElementById('sheetStripStyle');
+  const sheetPhotos = document.getElementById('sheetPhotos');
+  const sheetPick = document.getElementById('sheetPick');
+  const closeSheetBtn = document.getElementById('closeSheetBtn');
+  const optStrip = document.getElementById('optStrip');
+  const optPhotos = document.getElementById('optPhotos');
+  const optStripStill = document.getElementById('optStripStill');
+  const optStripSliding = document.getElementById('optStripSliding');
+  const optStripLive = document.getElementById('optStripLive');
+  const optPhotosAll = document.getElementById('optPhotosAll');
+  const optPhotosPick = document.getElementById('optPhotosPick');
+  const backStripToMain = document.getElementById('backStripToMain');
+  const backPhotosToMain = document.getElementById('backPhotosToMain');
+  const backToMain = document.getElementById('backToMain');
+  const selectGrid = document.getElementById('selectGrid');
+  const saveSelectedBtn = document.getElementById('saveSelectedBtn');
+  const progressText = document.getElementById('progressText');
+
+  const cameraBody = document.getElementById('cameraBody');
+  const tuneBtn = document.getElementById('tuneBtn');
+  const drawer = document.getElementById('drawer');
+  const filterLiveRow = document.getElementById('filterLiveRow');
+  const lockNote = document.getElementById('lockNote');
+  const intensitySlider = document.getElementById('intensitySlider');
+  const brightnessSlider = document.getElementById('brightnessSlider');
+  const contrastSlider = document.getElementById('contrastSlider');
+  const FILTER_KEYS = ['mono','noir','sepia','faded'];
+
+  let stream = null;
+  let rollingBuffer = [];
+  let rollingTimer = null;
+  let shots = [];
+  let busy = false;
+  let stripColor = 'brown';
+  let currentFilter = 'mono';
+  let filterLocked = false;
+  const MAX_SHOTS = 4;
+  const ROLL_MS = 130;
+  const ROLL_MAX = 6;
+  const POST_FRAMES = 6;
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = 280; smallCanvas.height = 280;
+  const smallCtx = smallCanvas.getContext('2d');
+
+  function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
+
+  const grainTile = document.createElement('canvas');
+  grainTile.width = 120; grainTile.height = 120;
+  (function buildGrain(){
+    const gctx = grainTile.getContext('2d');
+    const imgData = gctx.createImageData(120,120);
+    for(let p=0; p<imgData.data.length; p+=4){
+      const v = Math.floor(Math.random()*255);
+      imgData.data[p]=v; imgData.data[p+1]=v; imgData.data[p+2]=v;
+      imgData.data[p+3]= Math.random()*255;
+    }
+    gctx.putImageData(imgData,0,0);
+  })();
+  function drawGrain(ctx, w, h, alpha){
+    const pattern = ctx.createPattern(grainTile, 'repeat');
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0,0,w,h);
+    ctx.restore();
+  }
+
+  function currentAdjust(){
+    return { s:(+intensitySlider.value)/100, b:+brightnessSlider.value, c:+contrastSlider.value };
+  }
+
+  function buildFilterCSSFor(key, adjust){
+    const { s, b, c } = adjust;
+    let css = '', grainAlpha = 0.05 + s*0.09;
+    if(key === 'noir'){
+      const gray = Math.min(100, 100*s);
+      const contrast = Math.max(60, 100 + 30*s + c);
+      const bright = Math.max(50, 100 - 5*s + b);
+      css = `grayscale(${gray}%) contrast(${contrast}%) brightness(${bright}%)`;
+    } else if(key === 'sepia'){
+      const sep = Math.min(100, 55*s);
+      const contrast = Math.max(60, 100 + 15*s + c);
+      const sat = Math.max(30, 100 - 15*s);
+      const bright = Math.max(50, 100 + 3*s + b);
+      css = `sepia(${sep}%) contrast(${contrast}%) saturate(${sat}%) brightness(${bright}%)`;
+    } else if(key === 'mono'){
+      const gray = Math.min(100, 85*s);
+      const contrast = Math.max(60, 100 + 8*s + c);
+      const bright = Math.max(50, 100 + 2*s + b);
+      css = `grayscale(${gray}%) contrast(${contrast}%) brightness(${bright}%)`;
+    } else {
+      const sep = Math.min(100, 15*s);
+      const sat = Math.max(25, 100 - 40*s);
+      const contrast = Math.max(50, 100 - 8*s + c);
+      const bright = Math.max(50, 100 + 5*s + b);
+      css = `sepia(${sep}%) saturate(${sat}%) contrast(${contrast}%) brightness(${bright}%)`;
+    }
+    return { css, grainAlpha };
+  }
+
+  function buildFilterCSS(){ return buildFilterCSSFor(currentFilter, currentAdjust()); }
+
+  function applyLivePreview(){ video.style.filter = buildFilterCSS().css; }
+
+  [intensitySlider, brightnessSlider, contrastSlider].forEach(sl=>{
+    sl.addEventListener('input', applyLivePreview);
+  });
+
+  tuneBtn.addEventListener('click', ()=>{
+    const willOpen = !drawer.classList.contains('open');
+    drawer.classList.toggle('open', willOpen);
+    tuneBtn.classList.toggle('open', willOpen);
+    layoutGuide();
+  });
+
+  const carouselCanvases = {};
+  filterLiveRow.querySelectorAll('.filter-live-chip').forEach(chip=>{
+    carouselCanvases[chip.dataset.filter] = chip.querySelector('canvas');
+    chip.addEventListener('click', ()=>{
+      if(filterLocked) return;
+      filterLiveRow.querySelectorAll('.filter-live-chip').forEach(c=>c.classList.remove('active'));
+      chip.classList.add('active');
+      currentFilter = chip.dataset.filter;
+      applyLivePreview();
+    });
+  });
+
+  function drawSquareFromVideo(ctx, size, css, mirror){
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if(!vw || !vh) return;
+    const side = Math.min(vw, vh);
+    const sx = (vw-side)/2, sy = (vh-side)/2;
+    ctx.save();
+    if(mirror){ ctx.translate(size,0); ctx.scale(-1,1); }
+    ctx.filter = css;
+    ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size);
+    ctx.restore();
+    ctx.filter = 'none';
+  }
+
+  let carouselTimer = null;
+  function renderFilterCarousel(){
+    if(!video.videoWidth) return;
+    const dpr = window.devicePixelRatio || 1;
+    FILTER_KEYS.forEach(key=>{
+      const canvas = carouselCanvases[key];
+      if(!canvas) return;
+      const displaySize = canvas.parentElement.clientWidth || 90;
+      const targetRes = Math.max(60, Math.round(displaySize * dpr));
+      if(canvas.width !== targetRes){ canvas.width = targetRes; canvas.height = targetRes; }
+      const ctx = canvas.getContext('2d');
+      const adjust = (key === currentFilter) ? currentAdjust() : { s:1, b:0, c:0 };
+      const { css, grainAlpha } = buildFilterCSSFor(key, adjust);
+      drawSquareFromVideo(ctx, canvas.width, css, true);
+      drawGrain(ctx, canvas.width, canvas.height, grainAlpha);
+    });
+  }
+
+  function lockFilter(){
+    filterLocked = true;
+    filterLiveRow.classList.add('filters-locked');
+    drawer.classList.add('filters-locked');
+    lockNote.classList.remove('hidden');
+  }
+  function unlockFilter(){
+    filterLocked = false;
+    filterLiveRow.classList.remove('filters-locked');
+    drawer.classList.remove('filters-locked');
+    lockNote.classList.add('hidden');
+  }
+
+  applyLivePreview();
+
+  // ---- Fit the square capture guide to whatever room is actually available ----
+  const captureGuide = document.querySelector('.capture-guide');
+  const topOverlayEl = document.querySelector('#captureScreen .top-overlay');
+  const bottomOverlayEl = document.querySelector('#captureScreen .bottom-overlay');
+  function layoutGuide(){
+    if(!captureGuide || !cameraBody) return;
+    const camRect = cameraBody.getBoundingClientRect();
+    if(!camRect.height) return;
+    const topH = topOverlayEl.getBoundingClientRect().height;
+    const botH = bottomOverlayEl.getBoundingClientRect().height;
+    const availWidth = camRect.width;
+    const availHeight = Math.max(80, camRect.height - topH - botH);
+    const size = Math.max(80, Math.min(availWidth, availHeight));
+    captureGuide.style.width = size + 'px';
+    captureGuide.style.height = size + 'px';
+    captureGuide.style.top = (topH + availHeight/2) + 'px';
+    captureGuide.style.left = '50%';
+    captureGuide.style.transform = 'translate(-50%, -50%)';
+
+    const chipCap = Math.max(64, Math.min(108, size/3.2));
+    filterLiveRow.querySelectorAll('.filter-live-chip').forEach(chip=>{
+      chip.style.flexBasis = chipCap + 'px';
+    });
+  }
+  window.addEventListener('resize', layoutGuide);
+  window.addEventListener('orientationchange', ()=> setTimeout(layoutGuide, 60));
+  drawer.addEventListener('transitionend', layoutGuide);
+  window.addEventListener('load', layoutGuide);
+  requestAnimationFrame(layoutGuide);
+  setTimeout(layoutGuide, 200);
+
+  async function startCamera(){
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user' }, audio:false });
+      video.srcObject = stream;
+      placeholder.style.display = 'none';
+      statusDot.classList.add('live');
+      applyLivePreview();
+      rollingTimer = setInterval(captureRollingFrame, ROLL_MS);
+      carouselTimer = setInterval(renderFilterCarousel, 110);
+      layoutGuide();
+    }catch(err){
+      placeholder.innerHTML = '<p>Camera access was blocked. Allow camera permission and reload — or use the upload button below instead.</p>';
+    }
+  }
+  startBtn.addEventListener('click', startCamera);
+
+  function drawFilteredFrame(ctx, size, mirror){
+    const { css, grainAlpha } = buildFilterCSS();
+    drawSquareFromVideo(ctx, size, css, mirror);
+    drawGrain(ctx, size, size, grainAlpha);
+  }
+
+  function captureRollingFrame(){
+    if(!video.videoWidth || shots.length >= MAX_SHOTS) return;
+    drawFilteredFrame(smallCtx, smallCanvas.width, true);
+    rollingBuffer.push(smallCanvas.toDataURL('image/jpeg', 0.72));
+    if(rollingBuffer.length > ROLL_MAX) rollingBuffer.shift();
+  }
+
+  function captureHeroFrame(){
+    const side = Math.min(video.videoWidth || 640, video.videoHeight || 640);
+    const size = Math.min(side, 900);
+    const c = document.createElement('canvas'); c.width=size; c.height=size;
+    const ctx = c.getContext('2d');
+    drawFilteredFrame(ctx, size, true);
+    return c.toDataURL('image/png');
+  }
+
+  function fireFlash(){ flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go'); }
+
+  function runCountdown(){
+    return new Promise(resolve=>{
+      let n = 3;
+      countdownEl.style.display='flex';
+      countdownNum.textContent = n;
+      const iv = setInterval(()=>{
+        n -= 1;
+        if(n<=0){ clearInterval(iv); countdownEl.style.display='none'; resolve(); }
+        else countdownNum.textContent = n;
+      }, 650);
+    });
+  }
+
+  function updateDots(){ dots.forEach((d,i)=> d.classList.toggle('filled', i < shots.length)); }
+
+  async function captureOneShot(){
+    await runCountdown();
+    fireFlash();
+    const hero = captureHeroFrame();
+    const preFrames = rollingBuffer.slice();
+    const postFrames = [];
+    for(let i=0;i<POST_FRAMES;i++){
+      await sleep(ROLL_MS);
+      captureRollingFrame();
+      if(rollingBuffer.length) postFrames.push(rollingBuffer[rollingBuffer.length-1]);
+    }
+    const heroSmall = await downscale(hero, smallCanvas.width, smallCanvas.width);
+    let frames = preFrames.concat(postFrames);
+    frames.push(heroSmall);
+    if(frames.length === 0) frames = [heroSmall];
+    shots.push({ frames, hero, imgs:null });
+    updateDots();
+    if(shots.length >= 1){ retakeBtn.style.opacity = '1'; retakeBtn.style.pointerEvents='auto'; }
+  }
+
+  async function runCaptureSequence(){
+    if(busy || !stream || shots.length >= MAX_SHOTS) return;
+    busy = true; shutterBtn.disabled = true;
+    if(!filterLocked) lockFilter();
+    while(shots.length < MAX_SHOTS){
+      await captureOneShot();
+      if(shots.length < MAX_SHOTS) await sleep(850);
+    }
+    busy = false; shutterBtn.disabled = false;
+    finishCapture();
+  }
+  shutterBtn.addEventListener('click', runCaptureSequence);
+
+  function downscale(dataUrl, w, h){
+    return new Promise(resolve=>{
+      const img = new Image();
+      img.onload = ()=>{
+        const c = document.createElement('canvas'); c.width=w; c.height=h;
+        const ctx = c.getContext('2d');
+        const ir = img.width/img.height, cr = w/h;
+        let sx=0, sy=0, sw=img.width, sh=img.height;
+        if(ir>cr){ sw = img.height*cr; sx=(img.width-sw)/2; } else { sh = img.width/cr; sy=(img.height-sh)/2; }
+        ctx.drawImage(img, sx,sy,sw,sh, 0,0,w,h);
+        resolve(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  uploadBtn.addEventListener('click', ()=>{ if(!busy && shots.length < MAX_SHOTS) fileInput.click(); });
+  fileInput.addEventListener('change', (e)=>{
+    const file = e.target.files[0];
+    if(!file || busy || shots.length >= MAX_SHOTS) return;
+    if(!filterLocked) lockFilter();
+    const reader = new FileReader();
+    reader.onload = (ev)=>{
+      const img = new Image();
+      img.onload = ()=>{
+        const { css, grainAlpha } = buildFilterCSS();
+        const side = Math.min(img.width, img.height);
+        const sx0 = (img.width - side) / 2, sy0 = (img.height - side) / 2;
+
+        const heroSize = Math.min(side, 1000);
+        const hc = document.createElement('canvas'); hc.width=heroSize; hc.height=heroSize;
+        const hctx = hc.getContext('2d');
+        hctx.filter = css; hctx.drawImage(img, sx0, sy0, side, side, 0, 0, heroSize, heroSize); hctx.filter='none';
+        drawGrain(hctx, heroSize, heroSize, grainAlpha);
+        const hero = hc.toDataURL('image/png');
+
+        const sc = document.createElement('canvas'); sc.width=smallCanvas.width; sc.height=smallCanvas.width;
+        const sctx = sc.getContext('2d');
+        sctx.filter = css; sctx.drawImage(img, sx0, sy0, side, side, 0, 0, sc.width, sc.width); sctx.filter='none';
+        drawGrain(sctx, sc.width, sc.width, grainAlpha);
+        const small = sc.toDataURL('image/jpeg', 0.8);
+
+        shots.push({ frames:[small], hero, imgs:null });
+        updateDots();
+        retakeBtn.style.opacity='1'; retakeBtn.style.pointerEvents='auto';
+        if(shots.length >= MAX_SHOTS) finishCapture();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    fileInput.value = '';
+  });
+
+  function resetAll(){
+    shots = []; rollingBuffer = [];
+    updateDots();
+    retakeBtn.style.opacity='0.4'; retakeBtn.style.pointerEvents='none';
+    previewScreen.style.display = 'none';
+    captureScreen.style.display = 'block';
+    stopAllAnimations();
+    unlockFilter();
+    if(stream && !rollingTimer) rollingTimer = setInterval(captureRollingFrame, ROLL_MS);
+    if(stream && !carouselTimer) carouselTimer = setInterval(renderFilterCarousel, 110);
+  }
+  retakeBtn.addEventListener('click', resetAll);
+  retakeBtn2.addEventListener('click', resetAll);
+
+  let animTimers = [];
+  function stopAllAnimations(){ animTimers.forEach(t=>clearInterval(t)); animTimers=[]; }
+
+  function loadImages(frames){
+    return Promise.all(frames.map(src=> new Promise(res=>{
+      const img = new Image(); img.onload=()=>res(img); img.src = src;
+    })));
+  }
+
+  async function finishCapture(){
+    if(rollingTimer){ clearInterval(rollingTimer); rollingTimer=null; }
+    if(carouselTimer){ clearInterval(carouselTimer); carouselTimer=null; }
+    captureScreen.style.display = 'none';
+    previewScreen.style.display = 'block';
+    for(let i=0;i<shots.length;i++){ shots[i].imgs = await loadImages(shots[i].frames); }
+    populateStripSwatches();
+    renderThumbs();
+  }
+
+  function populateStripSwatches(){
+    document.querySelectorAll('.strip-swatch').forEach(sw=>{
+      const imgs = sw.querySelectorAll('.ss-cell img');
+      imgs.forEach((img,i)=>{ if(shots[i]) img.src = shots[i].hero; });
+    });
+  }
+
+  function renderThumbs(){
+    stopAllAnimations();
+    document.querySelectorAll('.thumb-slot').forEach((slot)=>{
+      const idx = +slot.dataset.slot;
+      const shot = shots[idx];
+      const canvas = slot.querySelector('canvas');
+      canvas.width = 300; canvas.height = 300;
+      const ctx = canvas.getContext('2d');
+      const badge = slot.querySelector('.live-badge');
+      if(!shot) return;
+      const imgs = shot.imgs;
+      badge.style.display = imgs.length <= 1 ? 'none' : 'flex';
+      let i = 0, dir = 1;
+      function draw(){ ctx.drawImage(imgs[i], 0, 0, canvas.width, canvas.height); }
+      draw();
+      if(imgs.length > 1){
+        const t = setInterval(()=>{
+          i += dir;
+          if(i >= imgs.length-1){ i = imgs.length-1; dir = -1; }
+          else if(i <= 0){ i = 0; dir = 1; }
+          draw();
+        }, 120);
+        animTimers.push(t);
+      }
+    });
+  }
+
+  document.querySelectorAll('.strip-swatch').forEach(sw=>{
+    sw.addEventListener('click', ()=>{
+      document.querySelectorAll('.strip-swatch').forEach(s=>s.classList.remove('active'));
+      sw.classList.add('active');
+      stripColor = sw.dataset.color;
+      stripShell.className = 'strip-shell strip-' + stripColor;
+    });
+  });
+
+  function showToast(text){ progressText.classList.remove('hidden'); progressText.textContent = text; }
+  function hideToast(){ progressText.classList.add('hidden'); }
+
+  function openSheet(){
+    modalBackdrop.classList.add('open');
+    sheetMain.classList.remove('hidden');
+    sheetStripStyle.classList.add('hidden');
+    sheetPhotos.classList.add('hidden');
+    sheetPick.classList.add('hidden');
+    hideToast();
+  }
+  openSaveBtn.addEventListener('click', openSheet);
+  closeSheetBtn.addEventListener('click', ()=> modalBackdrop.classList.remove('open'));
+  modalBackdrop.addEventListener('click', (e)=>{ if(e.target === modalBackdrop) modalBackdrop.classList.remove('open'); });
+
+  optStrip.addEventListener('click', ()=>{ sheetMain.classList.add('hidden'); sheetStripStyle.classList.remove('hidden'); });
+  optPhotos.addEventListener('click', ()=>{ sheetMain.classList.add('hidden'); sheetPhotos.classList.remove('hidden'); });
+  backStripToMain.addEventListener('click', ()=>{ sheetStripStyle.classList.add('hidden'); sheetMain.classList.remove('hidden'); });
+  backPhotosToMain.addEventListener('click', ()=>{ sheetPhotos.classList.add('hidden'); sheetMain.classList.remove('hidden'); });
+
+  const STRIP_BG = { brown:'#5b3a24', black:'#141414', white:'#fbf8f2', cherry:'#7a1f2b', polka:'#f4ecda' };
+
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+
+  function drawFullStrip(){
+    const pad = 8, gap = 6;
+    const slotW = 460, slotH = 460;
+    const W = slotW + pad*2;
+    const H = slotH*4 + gap*3 + pad*2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = STRIP_BG[stripColor] || '#5b3a24';
+    ctx.fillRect(0,0,W,H);
+    if(stripColor === 'polka'){
+      ctx.fillStyle = 'rgba(23,19,15,0.4)';
+      for(let y=6; y<H; y+=18){ for(let x=6; x<W; x+=18){ ctx.beginPath(); ctx.arc(x,y,3,0,Math.PI*2); ctx.fill(); } }
+    }
+    return new Promise(resolve=>{
+      let loaded = 0;
+      shots.forEach((shot,i)=>{
+        const img = new Image();
+        img.onload = ()=>{
+          const y = pad + i*(slotH+gap);
+          const ir = img.width/img.height, sr = slotW/slotH;
+          let sx=0, sy=0, sw=img.width, sh=img.height;
+          if(ir>sr){ sw = img.height*sr; sx=(img.width-sw)/2; } else { sh = img.width/sr; sy=(img.height-sh)/2; }
+          ctx.save();
+          ctx.beginPath();
+          roundRect(ctx, pad, y, slotW, slotH, 10);
+          ctx.clip();
+          ctx.drawImage(img, sx,sy,sw,sh, pad, y, slotW, slotH);
+          ctx.restore();
+          loaded++;
+          if(loaded === shots.length) resolve(canvas);
+        };
+        img.src = shot.hero;
+      });
+    });
+  }
+
+  async function exportStripStill(){
+    const canvas = await drawFullStrip();
+    const link = document.createElement('a');
+    link.download = 'booth-photostrip.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  }
+
+  optStripStill.addEventListener('click', async ()=>{
+    showToast('Preparing your strip…');
+    await exportStripStill();
+    showToast('Saved!');
+    setTimeout(()=>{ modalBackdrop.classList.remove('open'); hideToast(); }, 700);
+  });
+
+  function pickMimeType(){
+    const options = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'];
+    for(const o of options){ if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(o)) return o; }
+    return null;
+  }
+
+  function exportLive(shot, filename){
+    return new Promise(resolve=>{
+      const imgs = shot.imgs && shot.imgs.length ? shot.imgs : null;
+      if(!imgs || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream){
+        const link = document.createElement('a'); link.download = filename.replace(/\.\w+$/, '.png'); link.href = shot.hero; link.click();
+        return resolve();
+      }
+      const mime = pickMimeType();
+      if(!mime){
+        const link = document.createElement('a'); link.download = filename.replace(/\.\w+$/, '.png'); link.href = shot.hero; link.click();
+        return resolve();
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 440; canvas.height = 440;
+      const ctx = canvas.getContext('2d');
+      let i = 0, dir = 1;
+      function draw(){ ctx.drawImage(imgs[i], 0,0, canvas.width, canvas.height); }
+      draw();
+      const stream2 = canvas.captureStream(12);
+      let recorder;
+      try{ recorder = new MediaRecorder(stream2, { mimeType: mime }); }
+      catch(e){
+        const link = document.createElement('a'); link.download = filename.replace(/\.\w+$/, '.png'); link.href = shot.hero; link.click();
+        return resolve();
+      }
+      const chunks = [];
+      recorder.ondataavailable = e=>{ if(e.data.size>0) chunks.push(e.data); };
+      const ext = mime.indexOf('mp4') > -1 ? '.mp4' : '.webm';
+      recorder.onstop = ()=>{
+        clearInterval(timer);
+        const blob = new Blob(chunks, { type: mime.split(';')[0] });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = filename.replace(/\.\w+$/, ext);
+        link.href = url; link.click();
+        setTimeout(()=> URL.revokeObjectURL(url), 4000);
+        resolve();
+      };
+      recorder.start();
+      const timer = setInterval(()=>{
+        if(imgs.length>1){
+          i += dir;
+          if(i >= imgs.length-1){ i = imgs.length-1; dir=-1; }
+          else if(i<=0){ i=0; dir=1; }
+        }
+        draw();
+      }, 110);
+      setTimeout(()=>{ if(recorder.state !== 'inactive') recorder.stop(); }, imgs.length>1 ? 1900 : 300);
+    });
+  }
+
+  async function exportStripSliding(){
+    const stillCanvas = await drawFullStrip();
+    const W = stillCanvas.width, H = stillCanvas.height;
+    const mime = pickMimeType();
+    if(!mime || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream){
+      return exportStripStill();
+    }
+    const doubled = document.createElement('canvas'); doubled.width = W; doubled.height = H*2;
+    const dctx = doubled.getContext('2d');
+    dctx.drawImage(stillCanvas, 0, 0);
+    dctx.drawImage(stillCanvas, 0, H);
+
+    const outW = Math.min(W, 420);
+    const scale = outW / W;
+    const outH = Math.round(H * scale);
+    const canvas = document.createElement('canvas'); canvas.width = outW; canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    const durationMs = 3400;
+    const startTime = performance.now();
+    function draw(){
+      const elapsed = (performance.now() - startTime) % durationMs;
+      const offset = (elapsed / durationMs) * H;
+      ctx.clearRect(0,0,outW,outH);
+      ctx.drawImage(doubled, 0, offset, W, H, 0, 0, outW, outH);
+    }
+    draw();
+    const stream2 = canvas.captureStream(20);
+    let recorder;
+    try{ recorder = new MediaRecorder(stream2, { mimeType: mime }); }
+    catch(e){ return exportStripStill(); }
+    const chunks = [];
+    recorder.ondataavailable = e=>{ if(e.data.size>0) chunks.push(e.data); };
+    const ext = mime.indexOf('mp4') > -1 ? '.mp4' : '.webm';
+    return new Promise(resolve=>{
+      recorder.onstop = ()=>{
+        clearInterval(timer);
+        const blob = new Blob(chunks, { type: mime.split(';')[0] });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = 'booth-strip-sliding' + ext;
+        link.href = url; link.click();
+        setTimeout(()=> URL.revokeObjectURL(url), 4000);
+        resolve();
+      };
+      recorder.start();
+      const timer = setInterval(draw, 50);
+      setTimeout(()=>{ if(recorder.state !== 'inactive') recorder.stop(); }, durationMs);
+    });
+  }
+
+  async function exportStripLive(){
+    const pad = 8, gap = 6, slotW = 460, slotH = 460;
+    const W = slotW + pad*2, H = slotH*4 + gap*3 + pad*2;
+    const mime = pickMimeType();
+    if(!mime || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream){
+      return exportStripStill();
+    }
+    const outW = Math.min(W, 380);
+    const scale = outW / W;
+    const outH = Math.round(H * scale);
+    const canvas = document.createElement('canvas'); canvas.width = outW; canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    const states = shots.map(s => ({ i:0, dir:1, imgs: s.imgs }));
+    function drawFrame(){
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.fillStyle = STRIP_BG[stripColor] || '#5b3a24';
+      ctx.fillRect(0,0,W,H);
+      if(stripColor === 'polka'){
+        ctx.fillStyle = 'rgba(23,19,15,0.4)';
+        for(let y=6; y<H; y+=18){ for(let x=6; x<W; x+=18){ ctx.beginPath(); ctx.arc(x,y,3,0,Math.PI*2); ctx.fill(); } }
+      }
+      states.forEach((st,i)=>{
+        const y = pad + i*(slotH+gap);
+        ctx.save();
+        ctx.beginPath(); roundRect(ctx, pad, y, slotW, slotH, 10); ctx.clip();
+        ctx.drawImage(st.imgs[st.i], pad, y, slotW, slotH);
+        ctx.restore();
+        if(st.imgs.length > 1){
+          st.i += st.dir;
+          if(st.i >= st.imgs.length-1){ st.i = st.imgs.length-1; st.dir = -1; }
+          else if(st.i <= 0){ st.i = 0; st.dir = 1; }
+        }
+      });
+      ctx.restore();
+    }
+    drawFrame();
+    const stream2 = canvas.captureStream(10);
+    let recorder;
+    try{ recorder = new MediaRecorder(stream2, { mimeType: mime }); }
+    catch(e){ return exportStripStill(); }
+    const chunks = [];
+    recorder.ondataavailable = e=>{ if(e.data.size>0) chunks.push(e.data); };
+    const ext = mime.indexOf('mp4') > -1 ? '.mp4' : '.webm';
+    return new Promise(resolve=>{
+      recorder.onstop = ()=>{
+        clearInterval(timer);
+        const blob = new Blob(chunks, { type: mime.split(';')[0] });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = 'booth-strip-live' + ext;
+        link.href = url; link.click();
+        setTimeout(()=> URL.revokeObjectURL(url), 4000);
+        resolve();
+      };
+      recorder.start();
+      const timer = setInterval(drawFrame, 130);
+      setTimeout(()=>{ if(recorder.state !== 'inactive') recorder.stop(); }, 2700);
+    });
+  }
+
+  optStripSliding.addEventListener('click', async ()=>{
+    showToast('Preparing your sliding strip…');
+    await exportStripSliding();
+    showToast('Saved!');
+    setTimeout(()=>{ modalBackdrop.classList.remove('open'); hideToast(); }, 700);
+  });
+
+  optStripLive.addEventListener('click', async ()=>{
+    showToast('Preparing your strip…');
+    await exportStripLive();
+    showToast('Saved!');
+    setTimeout(()=>{ modalBackdrop.classList.remove('open'); hideToast(); }, 700);
+  });
+
+  optPhotosAll.addEventListener('click', async ()=>{
+    showToast('Saving 1 of ' + shots.length + '…');
+    for(let i=0;i<shots.length;i++){
+      showToast('Saving ' + (i+1) + ' of ' + shots.length + '…');
+      await exportLive(shots[i], 'booth-photo-' + (i+1) + '.webm');
+      await sleep(300);
+    }
+    showToast('Saved!');
+    setTimeout(()=>{ modalBackdrop.classList.remove('open'); hideToast(); }, 700);
+  });
+
+  let selected = new Set();
+  optPhotosPick.addEventListener('click', ()=>{
+    sheetPhotos.classList.add('hidden');
+    sheetPick.classList.remove('hidden');
+    selected = new Set();
+    selectGrid.innerHTML = '';
+    shots.forEach((shot,i)=>{
+      const item = document.createElement('div');
+      item.className = 'select-item';
+      item.innerHTML = '<img src="'+shot.hero+'"><div class="chk"><svg viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+      item.addEventListener('click', ()=>{
+        if(selected.has(i)){ selected.delete(i); item.classList.remove('checked'); }
+        else { selected.add(i); item.classList.add('checked'); }
+        saveSelectedBtn.textContent = 'Save selected (' + selected.size + ')';
+        saveSelectedBtn.disabled = selected.size === 0;
+      });
+      selectGrid.appendChild(item);
+    });
+  });
+  backToMain.addEventListener('click', ()=>{ sheetPick.classList.add('hidden'); sheetPhotos.classList.remove('hidden'); });
+  saveSelectedBtn.addEventListener('click', async ()=>{
+    const idxs = Array.from(selected);
+    saveSelectedBtn.disabled = true;
+    for(let n=0;n<idxs.length;n++){
+      saveSelectedBtn.textContent = 'Saving ' + (n+1) + ' of ' + idxs.length + '…';
+      await exportLive(shots[idxs[n]], 'booth-photo-' + (idxs[n]+1) + '.webm');
+      await sleep(300);
+    }
+    saveSelectedBtn.textContent = 'Saved!';
+    setTimeout(()=> modalBackdrop.classList.remove('open'), 700);
+  });
+
+  updateDots();
+})();
+</script>
+</body>
+</html>
